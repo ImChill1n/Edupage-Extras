@@ -27,7 +27,8 @@ stats and timetable comparisons. Pick what you need in Settings.
 ### eTest
 
 - View question count, secure window, and visibility settings on open eTest
-  assignments with the opt-in Test Assignment Info switch.
+  assignments with the opt-in Test Assignment Info switch. Hover over, focus,
+  or tap an underlined label to read its explanation.
 
 ### Attendance
 

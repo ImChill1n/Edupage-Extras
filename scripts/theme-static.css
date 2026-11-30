@@ -443,69 +443,109 @@ html.ee-dark .hwDetailsCnt,
 html.ee-dark .hwImg,
 html.ee-dark .hwCnt,
 html.ee-dark .hwButtons,
-.ee-etest-assignment-info {
-  --ee-assignment-text: var(--ee-text, #263238);
-  --ee-assignment-line: var(--ee-border, #d3dee8);
-  margin-block: 12px;
-  border: 1px solid var(--ee-assignment-line);
-  border-radius: 10px;
-  background: var(--ee-card-bg, #fff);
-  color: var(--ee-assignment-text);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.ee-etest-assignment-info > strong {
-  display: block;
-  padding: 10px 14px;
-  border-radius: 9px 9px 0 0;
-  background: var(--ee-card-bg-bright, #f0f5fa);
-  font-size: 14px;
-}
-
-.ee-etest-assignment-info dl {
-  margin: 0;
-  padding-inline: 14px;
-}
-
-.ee-etest-assignment-info dl > div {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  align-items: baseline;
-  gap: 4px 14px;
-  padding-block: 8px;
-}
-
-.ee-etest-assignment-info dl > div + div {
-  border-block-start: 1px solid var(--ee-assignment-line);
-}
-
-.ee-etest-assignment-info dt {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.ee-etest-assignment-info dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.ee-etest-assignment-status {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ee-assignment-text) 10%, transparent);
-  font-weight: 600;
-}
-
-.ee-etest-assignment-status[data-ee-status="yes"] {
-  background: color-mix(in srgb, var(--ee-link, #1565a5) 16%, transparent);
-}
-
 html.ee-dark .etest-results-testAssignations {
   background-color: transparent !important;
   border-color: var(--ee-border) !important;
   color: var(--ee-text) !important;
+}
+
+/* Inherit EduPage's homework typography and use the active card palette. */
+.ee-etest-assignment-info {
+  margin-block: 10px;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.ee-etest-assignment-info > strong {
+  display: block;
+  margin-block-end: 4px;
+}
+
+.ee-etest-assignment-info dl {
+  display: grid;
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
+  margin: 0;
+  border: 1px solid var(--ee-border, color-mix(in srgb, currentColor 18%, transparent));
+  border-radius: 4px;
+  background-color: var(--ee-card-bg-bright, color-mix(in srgb, CanvasText 4%, Canvas));
+  color: var(--ee-text, CanvasText);
+}
+
+.ee-etest-assignment-info dl > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: 12px;
+  padding: 5px 10px;
+}
+
+.ee-etest-assignment-info dl > div + div {
+  border-block-start: 1px solid var(--ee-border, color-mix(in srgb, currentColor 15%, transparent));
+}
+
+.ee-etest-assignment-info dt,
+.ee-etest-assignment-info dd {
+  margin: 0;
+  color: inherit;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ee-etest-assignment-info .ee-etest-assignment-phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.ee-etest-assignment-info .ee-etest-assignment-phases > span {
+  min-inline-size: 0;
+  white-space: normal;
+}
+
+.ee-etest-assignment-info .ee-etest-assignment-help {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+  white-space: normal;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ee-etest-assignment-help:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.ee-etest-assignment-info .ee-etest-assignment-tooltip:is([hidden], [popover]:not(:popover-open)) {
+  display: none !important;
+}
+
+.ee-etest-assignment-info .ee-etest-assignment-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: min(calc(100vw - 16px), 36ch);
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 6px 9px;
+  border: 1px solid var(--ee-border, color-mix(in srgb, currentColor 30%, transparent));
+  border-radius: 4px;
+  background-color: var(--ee-card-bg, Canvas);
+  color: var(--ee-text, CanvasText);
 }
 
 html.ee-dark .etest-meditor-search-results-toolbar {
