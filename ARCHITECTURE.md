@@ -283,6 +283,14 @@ disabled to reserve the output budget for the suggestion. Suggestions never
 submit an answer; the visual fallback is separately opt-in, while live provider and complex eTest interaction
 coverage still need manual testing.
 
+The question-mark button sends the question text and option structure in preview
+mode. It omits images, current answers, and saved reference notes. The worker
+returns the provider's final text. The content script keeps it in memory for the
+current card and displays it next to the question mark only while Shift is held
+over a card or its button is focused. Errors appear in the same panel. Route,
+player, and question changes invalidate the result. The separate question
+shortcut still uses the structured suggestion and fill path.
+
 ## Settings and storage
 
 Use camelCase storage keys; new keys begin with `ee`. Keep the three locale

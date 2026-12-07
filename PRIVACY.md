@@ -38,8 +38,9 @@ Diagnostics are generated locally and can be exported or shared by you.
 - **Optional AI features.** Test Question Helper sends the selected question
   when you request help. If you enable and start Automatic test filling, it
   can send multiple already loaded questions, one request per processed question.
-  Each request can include question text, supported answer options or interaction
-  structure, recorded answers, and saved reference text if enabled. Provider
+  The question-mark preview sends only question text and supported answer options
+  or interaction structure. Fill requests can also include recorded answers and
+  saved reference text if enabled. Provider
   credentials are stored in your browser and used to authenticate to the selected
   service. Cloud providers include OpenAI, Google Gemini, NVIDIA, OpenRouter, and
   DeepSeek. Their privacy and retention policies apply to requests they receive.

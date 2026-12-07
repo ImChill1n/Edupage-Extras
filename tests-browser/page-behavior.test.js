@@ -6,6 +6,10 @@ const { chromium, firefox } = require("playwright");
 const ROOT = path.resolve(__dirname, "..");
 const source = file => fs.readFileSync(path.join(ROOT, file), "utf8");
 
+async function suggestWithShortcut(page) {
+  await page.evaluate(() => extensionMessageListeners.forEach(fn => fn({ type: "ee-ai-suggest-current-question" })));
+}
+
 async function fixture(browser, route, body, prefs = {}) {
   const page = await browser.newPage();
   await page.route("https://audit.edupage.org/**", request => request.fulfill({
@@ -223,7 +227,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
     for (const scenario of ["normal", "manual", "disable", "context", "route", "replacement", "changed-question", "escape"]) {
       await t.test(`delayed sequential fill is local and cancels safely: ${scenario}`, async () => {
         const page = await fixture(browser, "elearning/synthetic", '<div class="etest-player"><div class="etest-question-content"><p>Fill three practice fields</p><input type="text"><input type="text"><input type="text"><div class="etest-question-playactions"></div></div></div>', {
-          eeAiQuestionHelperEnabled: true, eeAiSequentialFillEnabled: true, eeAiFillDelaySeconds: scenario === "normal" || scenario === "escape" ? 0.5 : 0, eeAiFillStepSeconds: scenario === "normal" ? 0.1 : 0.5,
+          eeAiQuestionHelperEnabled: true, eeAiAnswerMode: "both", eeAiSequentialFillEnabled: true, eeAiFillDelaySeconds: scenario === "normal" || scenario === "escape" ? 0.5 : 0, eeAiFillStepSeconds: scenario === "normal" ? 0.1 : 0.5,
         });
         try {
           await page.addScriptTag({ content: source("scripts/lib/ee-common.js") });
@@ -236,11 +240,11 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
             window.setTimeout = (fn, delay, ...args) => { fillTimers.push(delay); return originalTimeout(fn, delay, ...args); };
             document.querySelectorAll("input").forEach((input, index) => input.addEventListener("input", () => fillEvents.push({ index, time: performance.now() })));
           });
-          await page.locator(".ee-etest-ai-btn").click();
+          await suggestWithShortcut(page);
           await page.evaluate(() => aiCallbacks[0]({ ok: true, suggestion: { choiceIndexes: [], fillIns: ["A", "B", "C"], dropdownIndexes: [], matches: [], ordering: [] } }));
           if (scenario === "normal" || scenario === "escape") {
             assert.equal(await page.locator("input").first().inputValue(), "");
-            assert.equal(await page.locator(".ee-etest-ai-btn").isDisabled(), true);
+            assert.equal(await page.locator('[data-ee-ai-request-pending="true"]').count(), 1);
           }
           if (scenario === "escape") await page.keyboard.press("Escape");
           else await page.waitForFunction(() => document.querySelector("input").value === "A");
@@ -264,7 +268,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
           assert.equal(await page.evaluate(() => aiQuestions.length), 1);
           assert.equal(await page.locator('[data-ee-ai-request-pending="true"]').count(), 0);
           if (scenario === "replacement") {
-            await page.locator(".ee-etest-ai-btn").click();
+            await suggestWithShortcut(page);
             assert.equal(await page.evaluate(() => aiQuestions.length), 2);
             await page.evaluate(() => aiCallbacks[1]({ ok: false, error: "Synthetic cancellation check" }));
           }
@@ -274,12 +278,12 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
 
     await t.test("checkbox choices are selected separately without cancelling their own input events", async () => {
       const option = text => `<label class="etest-alist-answer"><input type="checkbox">${text}</label>`;
-      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Choose two practice options</p>${option("A")}${option("B")}<div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiSequentialFillEnabled: true });
+      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Choose two practice options</p>${option("A")}${option("B")}<div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiAnswerMode: "both", eeAiSequentialFillEnabled: true });
       try {
         await page.addScriptTag({ content: source("scripts/lib/ee-common.js") });
         await page.addScriptTag({ content: source("scripts/etest-enhancer.js") });
         await page.evaluate(() => document.querySelectorAll("input").forEach(input => input.addEventListener("change", () => input.closest("label").classList.toggle("selected", input.checked))));
-        await page.locator(".ee-etest-ai-btn").click();
+        await suggestWithShortcut(page);
         await page.evaluate(() => aiCallbacks[0]({ ok: true, suggestion: { choiceIndexes: [0, 1], fillIns: [], dropdownIndexes: [], matches: [], ordering: [] } }));
         await page.waitForFunction(() => document.querySelectorAll("input:checked").length === 1);
         await page.waitForFunction(() => document.querySelectorAll("input:checked").length === 2);
@@ -289,11 +293,11 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
 
     await t.test("dropdowns fill separately with the existing answer indexes", async () => {
       const select = '<select><option value="">-- choose --</option><option value="a">A</option><option value="b">B</option></select>';
-      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Two practice dropdowns</p>${select}${select}<div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiSequentialFillEnabled: true });
+      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Two practice dropdowns</p>${select}${select}<div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiAnswerMode: "both", eeAiSequentialFillEnabled: true });
       try {
         await page.addScriptTag({ content: source("scripts/lib/ee-common.js") });
         await page.addScriptTag({ content: source("scripts/etest-enhancer.js") });
-        await page.locator(".ee-etest-ai-btn").click();
+        await suggestWithShortcut(page);
         await page.evaluate(() => aiCallbacks[0]({ ok: true, suggestion: { choiceIndexes: [], fillIns: [], dropdownIndexes: [1, 0], matches: [], ordering: [] } }));
         await page.waitForFunction(() => document.querySelector("select").value === "b");
         assert.equal(await page.locator("select").nth(1).inputValue(), "");
@@ -304,7 +308,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
 
     await t.test("ordering moves are spaced and keep the original row identities", async () => {
       const row = index => `<div class="etest-alist-answer" data-ind="${index}" style="width:200px;height:30px">Option ${index}</div>`;
-      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Order practice items</p><div class="etest-alist-ordering">${row(0)}${row(1)}${row(2)}</div><div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiSequentialFillEnabled: true });
+      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Order practice items</p><div class="etest-alist-ordering">${row(0)}${row(1)}${row(2)}</div><div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiAnswerMode: "both", eeAiSequentialFillEnabled: true });
       try {
         await page.evaluate(() => {
           // Minimal sortable adapter for the existing synthetic drag events.
@@ -319,7 +323,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
         });
         await page.addScriptTag({ content: source("scripts/lib/ee-common.js") });
         await page.addScriptTag({ content: source("scripts/etest-enhancer.js") });
-        await page.locator(".ee-etest-ai-btn").click();
+        await suggestWithShortcut(page);
         await page.evaluate(() => aiCallbacks[0]({ ok: true, suggestion: { choiceIndexes: [], fillIns: [], dropdownIndexes: [], matches: [], ordering: [2, 1, 0] } }));
         await page.waitForFunction(() => orderSteps.length === 1);
         assert.deepEqual(await page.locator(".etest-alist-answer").evaluateAll(rows => rows.map(row => row.dataset.ind)), ["2", "0", "1"]);
@@ -332,7 +336,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
 
     await t.test("matching pairs fill one by one through the existing page bridge", async () => {
       const row = index => `<div class="etest-pair-item" data-id="left-${index}"><span class="pair-l">Left ${index}</span><span class="etest-answer-inner pair-r" data-id="right-${index}">Right ${index}</span></div>`;
-      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Match practice pairs</p>${row(0)}${row(1)}<div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiSequentialFillEnabled: true });
+      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player"><div class="etest-question-content"><p>Match practice pairs</p>${row(0)}${row(1)}<div class="etest-question-playactions"></div></div></div>`, { eeAiQuestionHelperEnabled: true, eeAiAnswerMode: "both", eeAiSequentialFillEnabled: true });
       try {
         await page.evaluate(() => {
           window.pairSteps = [];
@@ -348,7 +352,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
         await page.addScriptTag({ content: source("scripts/lib/ee-common.js") });
         await page.addScriptTag({ content: source("scripts/etest-answer-bridge.js") });
         await page.addScriptTag({ content: source("scripts/etest-enhancer.js") });
-        await page.locator(".ee-etest-ai-btn").click();
+        await suggestWithShortcut(page);
         await page.evaluate(() => aiCallbacks[0]({ ok: true, suggestion: { choiceIndexes: [], fillIns: [], dropdownIndexes: [], matches: [{ left: 0, right: 1 }, { left: 1, right: 0 }], ordering: [] } }));
         await page.waitForFunction(() => pairSteps.length === 1);
         assert.equal(await page.locator(".isConnected").count(), 1);
@@ -484,8 +488,59 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
       } finally { await page.close(); }
     });
 
+    await t.test("question mark previews plain text only while Shift is held", async () => {
+      const card = text => `<div class="etest-question-content"><p>${text}</p><input type="text"><div class="etest-question-playactions"></div></div>`;
+      const page = await fixture(browser, "elearning/synthetic", `<div class="etest-player">${card('Synthetic question <img alt="example">')}${card('<img alt="image only">')}</div>`, { eeAiQuestionHelperEnabled: true });
+      try {
+        await page.addScriptTag({ content: source("scripts/lib/ee-common.js") });
+        await page.addScriptTag({ content: source("scripts/etest-enhancer.js") });
+        const button = page.locator(".ee-etest-ai-btn").first();
+        const panel = page.locator("#ee-etest-ai-preview");
+        const answer = '<b>Plain synthetic response</b>\n' + 'A long synthetic line.\n'.repeat(60);
+        await button.click();
+        assert.deepEqual(await page.evaluate(() => aiModes), ["preview"]);
+        assert.equal(await page.evaluate(() => Object.hasOwn(aiQuestions[0], "currentAnswers")), false);
+        await page.evaluate(text => aiCallbacks[0]({ ok: true, text }), answer);
+        assert.equal(await page.locator("input").first().inputValue(), "");
+        assert.equal(await panel.count(), 0);
+        for (let index = 0; index < 2; index++) {
+          await page.keyboard.down("Shift");
+          assert.ok((await panel.textContent()).startsWith(answer));
+          assert.equal(await panel.locator("b").count(), 0);
+          assert.equal(await panel.evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+          }), true);
+          await page.keyboard.up("Shift");
+          assert.equal(await panel.count(), 0);
+        }
+        assert.equal(await page.evaluate(() => aiCallbacks.length), 1);
+        const imageButton = page.locator(".ee-etest-ai-btn").nth(1);
+        await imageButton.click();
+        assert.equal(await imageButton.getAttribute("data-ee-preview-state"), "error");
+        assert.equal(await page.evaluate(() => aiCallbacks.length), 1);
+
+        await button.click();
+        await page.locator("p").first().evaluate(el => { el.textContent = "Replacement question"; });
+        await page.evaluate(text => aiCallbacks[1]({ ok: true, text }), answer);
+        await page.keyboard.down("Shift");
+        assert.equal(await panel.count(), 0);
+        assert.equal(await button.getAttribute("data-ee-preview-state"), null);
+        await page.keyboard.up("Shift");
+
+        await button.click();
+        await page.evaluate(text => aiCallbacks[2]({ ok: true, text }), answer);
+        await page.keyboard.down("Shift");
+        assert.equal(await panel.count(), 1);
+        await page.evaluate(() => changePreference("eeAiQuestionHelperEnabled", false));
+        assert.equal(await panel.count(), 0);
+        assert.equal(await button.count(), 0);
+        await page.keyboard.up("Shift");
+      } finally { await page.close(); }
+    });
+
     for (const trigger of ["button", "shortcut"]) {
-      await t.test(`AI provider errors stay visible with helper messages off: ${trigger}`, async () => {
+      await t.test(`AI provider errors respect the entry point with helper messages off: ${trigger}`, async () => {
         const page = await fixture(browser, "elearning/synthetic", '<div class="etest-player"><div class="etest-question-content"><p>Choose a synthetic option</p><input type="text"><div class="etest-question-playactions"></div></div></div>', {
           eeAiQuestionHelperEnabled: true, eeAiHelperMessagesEnabled: false, eeAiAnswerMode: "both",
         });
@@ -497,7 +552,14 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
           else await page.evaluate(() => extensionMessageListeners.forEach(fn => fn({ type: "ee-ai-suggest-current-question" })));
           assert.equal(await page.evaluate(() => aiCallbacks.length), 1);
           await page.evaluate(() => aiCallbacks[0]({ ok: false, error: "Synthetic provider unavailable" }));
-          assert.equal(await page.locator('[role="alert"]').textContent({ timeout: 1500 }), "Synthetic provider unavailable");
+          if (trigger === "button") {
+            assert.equal(await page.locator("#ee-etest-ai-preview, [role=alert]").count(), 0);
+            await page.keyboard.down("Shift");
+            assert.ok(await page.locator("#ee-etest-ai-preview").textContent({ timeout: 1500 }));
+            await page.keyboard.up("Shift");
+          } else {
+            assert.equal(await page.locator('[role="alert"]').textContent({ timeout: 1500 }), "Synthetic provider unavailable");
+          }
           assert.equal(await page.locator("input").inputValue(), "");
           assert.equal(await page.locator(".ee-etest-ai-btn").isDisabled(), false);
         } finally { await page.close(); }
@@ -507,11 +569,12 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
     for (const scenario of ["disable", "disable-reenable", "changed-question", "new-player", "route", "normal", "user-answer"]) {
       await t.test(`AI response lifecycle: ${scenario}`, async () => {
         const body = '<div class="etest-player"><div class="etest-question-content"><p id="question">Complete this synthetic question:</p><input type="text"><div class="etest-question-playactions"></div></div></div>';
-        const page = await fixture(browser, "elearning/synthetic", body, { eeAiQuestionHelperEnabled: true });
+        const page = await fixture(browser, "elearning/synthetic", body, { eeAiQuestionHelperEnabled: true, eeAiAnswerMode: "both" });
         try {
           await page.addScriptTag({ content: source("scripts/lib/ee-common.js") });
           await page.addScriptTag({ content: source("scripts/etest-enhancer.js") });
-          await page.locator(".ee-etest-ai-btn").click();
+          await page.waitForSelector(".ee-etest-ai-btn");
+          await suggestWithShortcut(page);
           await page.evaluate(mode => {
             if (mode.startsWith("disable")) changePreference("eeAiQuestionHelperEnabled", false);
             if (mode === "disable-reenable") changePreference("eeAiQuestionHelperEnabled", true);

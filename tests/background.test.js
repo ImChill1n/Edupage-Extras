@@ -1274,6 +1274,25 @@ test("reference notes add input only when enabled; local fill settings never alt
   assert.equal(bodies.length, 3);
 });
 
+test("question preview returns final provider text without structured output or saved context", async () => {
+  const state = { eeAiQuestionHelperEnabled: true, eeAiProvider: "ollama", eeAiModel: "synthetic",
+    eeAiContextEnabled: true, eeAiContextText: "SYNTHETIC_NOTES" };
+  const api = loadBackgroundInternals(state, { fetch: async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.format, undefined);
+    const prompt = body.messages[0].content;
+    assert.match(prompt, /Synthetic question/);
+    assert.match(prompt, /Option A/);
+    assert.doesNotMatch(prompt, /SYNTHETIC_NOTES|EXISTING_ANSWER|Return one JSON object/);
+    return { ok: true, text: async () => JSON.stringify({ message: { content: "Final plain text." } }) };
+  } });
+  const question = { plainBody: "Synthetic question", type: "choice",
+    interactionData: { options: ["Option A"] }, currentAnswers: ["EXISTING_ANSWER"] };
+  assert.equal(await api.requestAiQuestionSuggestion(question, "preview"), "Final plain text.");
+  state.eeAiQuestionHelperEnabled = false;
+  await assert.rejects(api.requestAiQuestionSuggestion(question, "preview"), /disabled/);
+});
+
 test("automatic filling requires its own opt-in and keeps provider requests unchanged", async () => {
   const state = { eeAiQuestionHelperEnabled: false, eeAiAutoFillEnabled: true, eeAiProvider: "ollama", eeAiModel: "synthetic" };
   const bodies = [];

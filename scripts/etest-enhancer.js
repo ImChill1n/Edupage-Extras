@@ -25,6 +25,13 @@
   const AI_VISUAL_FALLBACK_KEY = "eeAiVisualFallbackEnabled";
   const COPY_BTN_CLASS = "ee-etest-question-copy-btn";
   const COPY_ALL_BTN_CLASS = "ee-etest-copyall-btn";
+  const AI_PREVIEW_ID = "ee-etest-ai-preview";
+  const aiPreviews = new Map();
+  let previewPanel = null;
+  let previewOwner = null;
+  let previewShift = false;
+  let previewPointer = null;
+  let previewPointerTarget = null;
   const AI_BTN_CLASS = "ee-etest-ai-btn";
   const AI_BADGE_CLASS = "ee-etest-ai-badge";
   const AI_HINT_CLASS = "ee-etest-ai-hint";
@@ -206,6 +213,7 @@
 
   function shouldExcludeElement(element) {
     if (!element || element.nodeType !== 1) return false;
+    if (element.id === AI_PREVIEW_ID) return true;
     for (const className of EXCLUDED_CLASSES) {
       if (hasClass(element, className)) return true;
     }
@@ -709,6 +717,7 @@
     const routeChanged = activeTestScope && locationKey !== activeTestScope;
     if (playerChanged || routeChanged) {
       cancelAiRequests();
+      clearAiPreviews();
       seenQuestions.clear();
       seenSequence = 0;
     }
@@ -1432,17 +1441,156 @@
     return completion;
   }
 
+  function previewQuestion(content) {
+    const plainBody = normalizeStructuredText(serializeNode(content, false).plain.replaceAll(SELECTED_MARKER_TOKEN, ""));
+    const type = getQuestionType(content);
+    return { plainBody, type, interactionData: getQuestionInteractionData(content, type) };
+  }
+
+  function currentAiPreview(entry) {
+    const { content, button, key } = entry;
+    return aiHelperEnabled && aiAnswerMode !== "hotkeys" && isEtestPage()
+      && button.isConnected && button.closest(".etest-question-content") === content
+      && window.location.href === entry.url && document.querySelector(".etest-player") === entry.player
+      && key === JSON.stringify([getQuestionIdentity(content, 0, entry.question.plainBody), previewQuestion(content)]);
+  }
+
+  function clearAiPreview(entry) {
+    aiPreviews.delete(entry.button);
+    delete entry.button.dataset.eePreviewState;
+    entry.button.removeAttribute("aria-busy");
+    entry.status.textContent = "";
+  }
+
+  function hideAiPreview() {
+    previewOwner?.removeAttribute("aria-describedby");
+    previewOwner = null;
+    previewPanel?.remove();
+    previewPanel = null;
+  }
+
+  function clearAiPreviews() {
+    for (const entry of aiPreviews.values()) clearAiPreview(entry);
+    hideAiPreview();
+  }
+
+  function updateAiPreview() {
+    if (!previewShift || !aiPreviews.size || !document.body) {
+      hideAiPreview();
+      return;
+    }
+    const pointerTarget = previewPointer && document.elementFromPoint(...previewPointer);
+    const hoveredCard = pointerTarget?.closest(".etest-question-content");
+    const focusedButton = document.activeElement?.closest(`.${AI_BTN_CLASS}`);
+    const button = previewPanel?.contains(pointerTarget) ? previewOwner
+      : hoveredCard?.querySelector(`.${AI_BTN_CLASS}`) || focusedButton;
+    const entry = aiPreviews.get(button);
+    if (!entry) {
+      hideAiPreview();
+      return;
+    }
+    if (!currentAiPreview(entry)) {
+      clearAiPreview(entry);
+      hideAiPreview();
+      return;
+    }
+    const message = [entry.text, entry.notice].filter(Boolean).join("\n\n");
+    const host = document.fullscreenElement || document.body;
+    if (!host.contains(button)) {
+      hideAiPreview();
+      return;
+    }
+    if (previewOwner !== button || previewPanel?.parentNode !== host) {
+      hideAiPreview();
+      previewPanel = document.createElement("div");
+      previewPanel.id = AI_PREVIEW_ID;
+      previewPanel.setAttribute("role", "tooltip");
+      previewPanel.addEventListener("wheel", (event) => {
+        if (!event.shiftKey || event.ctrlKey || previewPanel.scrollHeight <= previewPanel.clientHeight) return;
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? previewPanel.clientHeight : 1;
+        previewPanel.scrollTop += (event.deltaY || event.deltaX) * unit;
+      }, { passive: false });
+      host.appendChild(previewPanel);
+      previewOwner = button;
+      button.setAttribute("aria-describedby", AI_PREVIEW_ID);
+    }
+    if (previewPanel.textContent !== message) {
+      previewPanel.textContent = message;
+      previewPanel.scrollTop = 0;
+    }
+    const rect = button.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) {
+      hideAiPreview();
+      return;
+    }
+    const width = previewPanel.offsetWidth;
+    const height = previewPanel.offsetHeight;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const top = rect.bottom + height + 8 <= window.innerHeight ? rect.bottom
+      : Math.max(8, rect.top - height);
+    if (previewPanel.style.left !== `${left}px`) previewPanel.style.left = `${left}px`;
+    if (previewPanel.style.top !== `${top}px`) previewPanel.style.top = `${top}px`;
+  }
+
+  function setAiPreviewState(entry, state, text) {
+    entry.text = text;
+    entry.button.dataset.eePreviewState = state;
+    if (state === "loading") entry.button.setAttribute("aria-busy", "true");
+    else entry.button.removeAttribute("aria-busy");
+    entry.status.textContent = state === "loading" ? text
+      : getMessage("aiPreviewReady", "Hold Shift to view the result.");
+    if (previewShift) updateAiPreview();
+  }
+
+  function requestAiPreview(content, button, status) {
+    if (!aiHelperEnabled || !isEtestPage()) return;
+    refreshTestScope();
+    const previous = aiPreviews.get(button);
+    if (button.dataset.eePreviewState === "loading" && previous && currentAiPreview(previous)) return;
+    const question = previewQuestion(content);
+    const hasVisuals = !!content.querySelector("img, canvas, svg:not(.katex svg)");
+    const key = JSON.stringify([getQuestionIdentity(content, 0, question.plainBody), question]);
+    const entry = { content, button, status, key, question, player: activePlayerRoot, url: window.location.href };
+    aiPreviews.set(button, entry);
+    if (!/[\p{L}\p{N}\p{S}]/u.test(question.plainBody)) {
+      setAiPreviewState(entry, "error", getMessage("aiPreviewEmpty", "This question has no text to send."));
+      return;
+    }
+    if (hasVisuals) entry.notice = getMessage("aiPreviewTextOnly", "Only text was sent. The model did not receive images.");
+    const failed = () => setAiPreviewState(entry, "error", getMessage("aiPreviewFailed", "Could not get a response. Check AI settings and try again."));
+    setAiPreviewState(entry, "loading", getMessage("aiSuggestionLoading", "Getting suggestion"));
+    try {
+      chrome.runtime.sendMessage({ type: "ee-ai-question-suggestion", mode: "preview", question }, (response) => {
+        const runtimeError = chrome.runtime.lastError;
+        refreshTestScope();
+        if (aiPreviews.get(button) !== entry) return;
+        if (!currentAiPreview(entry)) {
+          clearAiPreview(entry);
+          if (previewOwner === button) hideAiPreview();
+        } else if (runtimeError || !response?.ok || typeof response.text !== "string" || !response.text.trim()) {
+          entry.notice = "";
+          failed();
+        } else {
+          setAiPreviewState(entry, "ready", response.text.slice(0, 8_000));
+        }
+      });
+    } catch (_) {
+      entry.notice = "";
+      failed();
+    }
+  }
+
   function makeAiButton(playactions) {
-    const label = getMessage("aiSuggestQuestion", "Suggest answer");
-    const { button, icon, status } = createIconButton(
+    const label = getMessage("aiPreviewButton", "Ask AI. Hold Shift to show the result.");
+    const { button, status } = createIconButton(
       `etest-question-copybtn ${AI_BTN_CLASS}`,
       label,
       "fa fa-fw fa-question",
     );
     button.addEventListener("click", () => {
       const content = playactions.closest(".etest-question-content");
-      if (!content || button.disabled) return;
-      requestAiSuggestion(content, { button, icon, status });
+      if (content) requestAiPreview(content, button, status);
     });
     boundAiButtons.add(button);
     return button;
@@ -1539,7 +1687,35 @@
         outline-offset: 2px;
       }
       .${COPY_BTN_CLASS}:active, .${AI_BTN_CLASS}:active { transform: scale(0.97); }
-      .${AI_BTN_CLASS}:disabled { cursor: wait; opacity: 0.62; }
+      .${AI_BTN_CLASS}[data-ee-preview-state="loading"] { cursor: wait; opacity: 0.62; }
+      .${AI_BTN_CLASS}[data-ee-preview-state="ready"]::after,
+      .${AI_BTN_CLASS}[data-ee-preview-state="error"]::after {
+        content: "";
+        position: absolute;
+        inset: 4px 4px auto auto;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      #${AI_PREVIEW_ID} {
+        position: fixed;
+        z-index: 2147483647;
+        box-sizing: border-box;
+        width: min(22rem, calc(100% - 16px));
+        max-height: min(12rem, 45vh);
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 8px 10px;
+        border: 1px solid var(--ee-border, GrayText);
+        border-radius: 6px;
+        background: var(--ee-card-bg, Canvas);
+        color: var(--ee-text, CanvasText);
+        font-size: 0.875rem;
+        line-height: 1.4;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
       .${AI_SUGGESTED_CLASS} {
         box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ee-accent, #3973d6) 62%, transparent) !important;
       }
@@ -1618,6 +1794,7 @@
   }
 
   function removeButtons() {
+    clearAiPreviews();
     document.querySelectorAll(`.${COPY_BTN_CLASS}, .${COPY_ALL_BTN_CLASS}, .${AI_BTN_CLASS}`).forEach((element) => element.remove());
     document.querySelectorAll(".etest-question-content").forEach(clearAiSuggestion);
   }
@@ -1688,6 +1865,10 @@
       lastAiQuestionContent = null;
       return;
     }
+    for (const entry of aiPreviews.values()) {
+      if (!currentAiPreview(entry)) clearAiPreview(entry);
+    }
+    if (previewShift) updateAiPreview();
     if (etestCopyEnabled || aiHelperEnabled) ensureStyles();
     captureArchiveVisible();
     if (etestCopyEnabled) snapshotVisibleQuestions();
@@ -1784,6 +1965,7 @@
     if (target.closest(`.${COPY_BTN_CLASS}, .${COPY_ALL_BTN_CLASS}, .${AI_BTN_CLASS}`)) return;
     if (target.closest(".etest-player-sidebar-question, .etest-screen-action-btn, .etest-header-nav")) {
       cancelAiRequests();
+      clearAiPreviews();
       if (etestCopyEnabled) snapshotVisibleQuestions();
       captureArchiveVisible();
       flushArchive();
@@ -1815,6 +1997,48 @@
     wakeAiQueue();
     if (listenersInstalled) return;
     listenersInstalled = true;
+    const resetPreviewKeys = () => {
+      previewShift = false;
+      previewPointer = null;
+      previewPointerTarget = null;
+      hideAiPreview();
+    };
+    window.addEventListener("blur", resetPreviewKeys);
+    window.addEventListener("pagehide", () => {
+      resetPreviewKeys();
+      clearAiPreviews();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) resetPreviewKeys();
+    });
+    for (const type of ["keydown", "keyup"]) {
+      document.addEventListener(type, (event) => {
+        if (event.key !== "Shift") return;
+        previewShift = event.shiftKey;
+        updateAiPreview();
+      }, true);
+    }
+    document.addEventListener("pointermove", (event) => {
+      previewPointer = [event.clientX, event.clientY];
+      if (previewPointerTarget === event.target) return;
+      previewPointerTarget = event.target;
+      if (previewShift) updateAiPreview();
+    }, { passive: true });
+    document.addEventListener("pointerout", (event) => {
+      if (event.relatedTarget) return;
+      previewPointer = null;
+      previewPointerTarget = null;
+      if (previewShift) updateAiPreview();
+    });
+    document.addEventListener("focusin", () => { if (previewShift) updateAiPreview(); });
+    document.addEventListener("focusout", () => {
+      if (previewShift) queueMicrotask(updateAiPreview);
+    });
+    window.addEventListener("scroll", (event) => {
+      if (previewShift && event.target !== previewPanel) updateAiPreview();
+    }, true);
+    window.addEventListener("resize", () => { if (previewShift) updateAiPreview(); });
+    document.addEventListener("fullscreenchange", () => { if (previewShift) updateAiPreview(); });
     window.addEventListener("pagehide", cancelAiRequests);
     document.addEventListener("input", scheduleSnapshotFromEvent, true);
     document.addEventListener("change", scheduleSnapshotFromEvent, true);
@@ -1916,6 +2140,8 @@
       }
       if (changes[ETEST_INCLUDE_ANSWERS_KEY]) includeSelectedAnswers = changes[ETEST_INCLUDE_ANSWERS_KEY].newValue !== false;
       if (changes[ETEST_INCLUDE_IMAGES_KEY]) includeWholeTestImages = changes[ETEST_INCLUDE_IMAGES_KEY].newValue !== false;
+      if (changes[AI_HELPER_ENABLED_KEY] || changes[AI_ANSWER_MODE_KEY]
+        || Object.keys(changes).some(key => /^eeAi(?:Provider|Model|Endpoint|ApiKey|AccessToken|Reasoning|Thinking)/.test(key))) clearAiPreviews();
       if (changes[AI_HELPER_ENABLED_KEY]) {
         cancelAiRequests();
         aiHelperEnabled = changes[AI_HELPER_ENABLED_KEY].newValue === true;
